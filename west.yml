@@ -1,0 +1,23 @@
+# Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+# SPDX-License-Identifier: Apache-2.0
+
+manifest:
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: v4.5.0
+      import: true
+
+    - name: zephyr-midi
+      url: https://github.com/jw-smaal/zephyr-midi
+      revision: main
+      path: modules/lib/zephyr-midi
+
+    - name: midi2
+      url: https://github.com/sauloverissimo/midi2
+      revision: main
+      path: modules/lib/midi2

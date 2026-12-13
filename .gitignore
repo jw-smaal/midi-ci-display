@@ -1,0 +1,15 @@
+# Zephyr build and twister outputs
+build/
+build-*/
+twister-out*/
+
+# Editor and OS files
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode/
+.idea/
+
+# Local hardware interrogation notes
+*.findings

@@ -1,0 +1,27 @@
+/*
+ * Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
+ * @file frdm_mcxn947_mcxn947_cpu0.overlay
+ * @brief Devicetree overlay for MIDI-CI Patch Display on NXP FRDM-MCXN947.
+ *
+ * Binds midi0 to Flexcomm2 LPUART2 (Arduino D0/D1) at 31250 baud. Flexcomm2
+ * concurrently supports LPI2C2 for the LCD-PAR-S035 GT911 touch panel, while
+ * Flexcomm4 LPUART4 remains free for the MCU-Link console and Zephyr Shell.
+ *
+ * @author Jan-Willem Smaal <usenet@gispen.org>
+ * @date 2026-12-13
+ */
+
+&flexcomm2_lpuart2 {
+	status = "okay";
+	current-speed = <31250>;
+
+	midi0: midi {
+		compatible = "zephyr,midi-uart";
+		ump-group = <0>;
+		status = "okay";
+	};
+};
