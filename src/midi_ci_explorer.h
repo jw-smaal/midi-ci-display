@@ -356,6 +356,7 @@ int midi_ci_explorer_discover(struct midi_ci_explorer *ctx,
  * @param out_caps   Output structure receiving PE capabilities.
  * @param timeout_ms Maximum time to wait for a reply in milliseconds.
  * @return 0 on success, ``-ENOTCONN`` if no peer has been discovered,
+ *         ``-ENOTSUP`` if the peer does not advertise Property Exchange,
  *         ``-ETIMEDOUT`` on timeout, ``-EIO`` on NAK, or negative errno.
  */
 int midi_ci_explorer_pe_cap(struct midi_ci_explorer *ctx,
@@ -372,6 +373,7 @@ int midi_ci_explorer_pe_cap(struct midi_ci_explorer *ctx,
  * @param out_resp   Output structure populated with header/body pointers and lengths.
  * @param timeout_ms Maximum time to wait for all chunks in milliseconds.
  * @return 0 on success, ``-ENOTCONN`` if no peer has been discovered,
+ *         ``-ENOTSUP`` if the peer does not advertise Property Exchange,
  *         ``-ETIMEDOUT`` on timeout, ``-EIO`` on NAK, or negative errno.
  */
 int midi_ci_explorer_pe_get(struct midi_ci_explorer *ctx,
@@ -389,6 +391,7 @@ int midi_ci_explorer_pe_get(struct midi_ci_explorer *ctx,
  * @param out_resp   Output structure populated with status header/body pointers.
  * @param timeout_ms Maximum time to wait for reply in milliseconds.
  * @return 0 on success, ``-ENOTCONN`` if no peer has been discovered,
+ *         ``-ENOTSUP`` if the peer does not advertise Property Exchange,
  *         ``-ETIMEDOUT`` on timeout, ``-EIO`` on NAK, or negative errno.
  */
 int midi_ci_explorer_pe_set(struct midi_ci_explorer *ctx,
@@ -409,6 +412,7 @@ int midi_ci_explorer_pe_set(struct midi_ci_explorer *ctx,
  * @param out_resp   Output structure populated with reply header/body pointers.
  * @param timeout_ms Maximum time to wait for reply in milliseconds.
  * @return 0 on success, ``-ENOTCONN`` if no peer has been discovered,
+ *         ``-ENOTSUP`` if the peer does not advertise Property Exchange,
  *         ``-ETIMEDOUT`` on timeout, ``-EIO`` on NAK, or negative errno.
  */
 int midi_ci_explorer_pe_subscribe(struct midi_ci_explorer *ctx,
@@ -429,6 +433,7 @@ int midi_ci_explorer_pe_subscribe(struct midi_ci_explorer *ctx,
  * @param out_resp     Output structure populated with reply header/body pointers.
  * @param timeout_ms   Maximum time to wait for reply in milliseconds.
  * @return 0 on success, ``-ENOTCONN`` if no peer has been discovered,
+ *         ``-ENOTSUP`` if the peer does not advertise Property Exchange,
  *         ``-ETIMEDOUT`` on timeout, ``-EIO`` on NAK, or negative errno.
  */
 int midi_ci_explorer_pe_unsubscribe(struct midi_ci_explorer *ctx,

@@ -840,6 +840,28 @@ static uint8_t alloc_request_id_locked(struct midi_ci_explorer *ctx)
 }
 
 /**
+ * @brief Verify that a discovered peer exists and advertises Property Exchange.
+ *
+ * Caller must hold ``ctx->lock``.
+ *
+ * @param ctx Explorer instance.
+ * @return 0 if ready, ``-ENOTCONN`` if no peer is discovered, or ``-ENOTSUP``
+ *         if the peer cleared ``MIDI2_CI_CAT_PROPERTY_EXCHANGE`` in Discovery.
+ */
+static int check_pe_peer_locked(const struct midi_ci_explorer *ctx)
+{
+	if (!ctx->peer.valid) {
+		return -ENOTCONN;
+	}
+
+	if ((ctx->peer.ci_category & MIDI2_CI_CAT_PROPERTY_EXCHANGE) == 0U) {
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
+/**
  * @brief Populate caller's PE response descriptor from explorer state.
  *
  * Caller must hold ``ctx->lock``.
@@ -980,9 +1002,10 @@ int midi_ci_explorer_pe_cap(struct midi_ci_explorer *ctx,
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
-	if (!ctx->peer.valid) {
+	ret = check_pe_peer_locked(ctx);
+	if (ret != 0) {
 		k_mutex_unlock(&ctx->lock);
-		return -ENOTCONN;
+		return ret;
 	}
 
 	prepare_wait_locked(ctx, MIDI_CI_WAIT_PE_CAP, 0U);
@@ -1051,9 +1074,10 @@ int midi_ci_explorer_pe_get(struct midi_ci_explorer *ctx,
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
-	if (!ctx->peer.valid) {
+	ret = check_pe_peer_locked(ctx);
+	if (ret != 0) {
 		k_mutex_unlock(&ctx->lock);
-		return -ENOTCONN;
+		return ret;
 	}
 
 	req_id = alloc_request_id_locked(ctx);
@@ -1127,9 +1151,10 @@ int midi_ci_explorer_pe_set(struct midi_ci_explorer *ctx,
 	body_total = strlen(json_body);
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
-	if (!ctx->peer.valid) {
+	ret = check_pe_peer_locked(ctx);
+	if (ret != 0) {
 		k_mutex_unlock(&ctx->lock);
-		return -ENOTCONN;
+		return ret;
 	}
 
 	max_frame = ctx->peer.max_sysex_size;
@@ -1241,9 +1266,10 @@ static int send_pe_subscribe_hdr(struct midi_ci_explorer *ctx,
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
-	if (!ctx->peer.valid) {
+	ret = check_pe_peer_locked(ctx);
+	if (ret != 0) {
 		k_mutex_unlock(&ctx->lock);
-		return -ENOTCONN;
+		return ret;
 	}
 
 	req_id = alloc_request_id_locked(ctx);

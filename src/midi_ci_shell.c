@@ -274,6 +274,10 @@ static int cmd_pe_cap(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "No peer discovered; run 'midi_ci discover' first");
 		return ret;
 	}
+	if (ret == -ENOTSUP) {
+		shell_error(sh, "Discovered peer does not support Property Exchange (PE=0)");
+		return ret;
+	}
 	if (ret == -ETIMEDOUT) {
 		shell_error(sh, "PE Capabilities inquiry timed out after %u ms",
 			    MIDI_CI_DEFAULT_TIMEOUT_MS);
@@ -313,6 +317,10 @@ static int cmd_get(const struct shell *sh, size_t argc, char **argv)
 				      &resp, MIDI_CI_DEFAULT_TIMEOUT_MS);
 	if (ret == -ENOTCONN) {
 		shell_error(sh, "No peer discovered; run 'midi_ci discover' first");
+		return ret;
+	}
+	if (ret == -ENOTSUP) {
+		shell_error(sh, "Discovered peer does not support Property Exchange (PE=0)");
 		return ret;
 	}
 	if (ret == -ETIMEDOUT) {
@@ -377,6 +385,10 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "No peer discovered; run 'midi_ci discover' first");
 		return ret;
 	}
+	if (ret == -ENOTSUP) {
+		shell_error(sh, "Discovered peer does not support Property Exchange (PE=0)");
+		return ret;
+	}
 	if (ret == -ETIMEDOUT) {
 		shell_error(sh, "PE Set '%s' timed out after %u ms",
 			    resource, MIDI_CI_DEFAULT_TIMEOUT_MS);
@@ -429,6 +441,10 @@ static int cmd_subscribe(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "No peer discovered; run 'midi_ci discover' first");
 		return ret;
 	}
+	if (ret == -ENOTSUP) {
+		shell_error(sh, "Discovered peer does not support Property Exchange (PE=0)");
+		return ret;
+	}
 	if (ret == -ETIMEDOUT) {
 		shell_error(sh, "PE Subscribe '%s' timed out after %u ms",
 			    resource, MIDI_CI_DEFAULT_TIMEOUT_MS);
@@ -479,6 +495,10 @@ static int cmd_unsubscribe(const struct shell *sh, size_t argc, char **argv)
 					      MIDI_CI_DEFAULT_TIMEOUT_MS);
 	if (ret == -ENOTCONN) {
 		shell_error(sh, "No peer discovered; run 'midi_ci discover' first");
+		return ret;
+	}
+	if (ret == -ENOTSUP) {
+		shell_error(sh, "Discovered peer does not support Property Exchange (PE=0)");
 		return ret;
 	}
 	if (ret == -ETIMEDOUT) {

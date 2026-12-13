@@ -715,6 +715,26 @@ static void sync_work_handler(struct k_work *work)
 		return;
 	}
 
+	if ((peer.ci_category & MIDI2_CI_CAT_PROPERTY_EXCHANGE) == 0U) {
+		LOG_WRN("Peer MUID 0x%07X does not support Property Exchange (0x%02X)",
+			peer.muid, peer.ci_category);
+		k_mutex_lock(&ctrl->lock, K_FOREVER);
+		ctrl->view.connected = false;
+		ctrl->view.busy = false;
+		(void)snprintf(ctrl->view.synth_info,
+			       sizeof(ctrl->view.synth_info),
+			       "MUID 0x%07X", peer.muid);
+		(void)snprintf(ctrl->view.patch_name,
+			       sizeof(ctrl->view.patch_name),
+			       "No PE Support");
+		(void)snprintf(ctrl->view.status_line,
+			       sizeof(ctrl->view.status_line),
+			       "Peer advertised PE=0  |  tap SYNC");
+		ctrl->view.revision++;
+		k_mutex_unlock(&ctrl->lock);
+		return;
+	}
+
 	(void)midi_ci_explorer_pe_cap(ctrl->explorer, &caps,
 				      MIDI_CI_DEFAULT_TIMEOUT_MS);
 
