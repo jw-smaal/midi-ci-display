@@ -95,9 +95,13 @@ struct patch_ui {
 	uint8_t knob_page;
 	/** @brief Guard flag preventing feedback loops during slider updates. */
 	bool updating_sliders;
+	/** @brief Active colour scheme flag (true = dark, false = light). */
+	bool dark_mode;
 
 	/** @brief Top header label showing synthesiser model and firmware. */
 	lv_obj_t *synth_label;
+	/** @brief Label inside the top-right DARK / LIGHT theme toggle button. */
+	lv_obj_t *theme_btn_label;
 
 	/** @brief Patch screen centre card container. */
 	lv_obj_t *patch_card;
@@ -146,6 +150,16 @@ int patch_ui_init(struct patch_ui *ui, struct patch_controller *ctrl);
  * @param ui Initialised UI context.
  */
 void patch_ui_poll(struct patch_ui *ui);
+
+/**
+ * @brief Switch the LVGL default theme between dark and light colour schemes.
+ *
+ * Must be called from the LVGL thread.
+ *
+ * @param ui   Initialised UI context.
+ * @param dark True to enable dark mode, false for light mode.
+ */
+void patch_ui_set_dark_mode(struct patch_ui *ui, bool dark);
 
 #ifdef __cplusplus
 }

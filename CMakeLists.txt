@@ -3,13 +3,9 @@
 
 cmake_minimum_required(VERSION 3.20.0)
 
-if(NOT DEFINED BOARD)
-	set(BOARD frdm_mcxn947/mcxn947/cpu0)
-endif()
+set(BOARD frdm_mcxn947/mcxn947/cpu0)
 
-if(NOT DEFINED SHIELD)
-	set(SHIELD lcd_par_s035_8080)
-endif()
+set(SHIELD lcd_par_s035_8080)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 

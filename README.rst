@@ -5,62 +5,52 @@ Overview
 ********
 
 This Zephyr RTOS application displays the active patch name of a connected
-MIDI-CI synthesiser in a large font (48 px) on an NXP ``LCD-PAR-S035``
-touchscreen (480 x 320) using LVGL, and provides capacitive touch controls
-over 5-pin DIN MIDI 1.0:
+MIDI-CI synthesizer on an NXP ``LCD-PAR-S035`` touchscreen using LVGL, with
+touch controls over 5-pin DIN MIDI 1.0:
 
-* **Patch screen**: Active patch title (Montserrat 48 px), synthesiser
-  identity, MIDI channel, and program index, with ``< PREV`` and ``NEXT >``
-  buttons transmitting MIDI 1.0 Bank Select and Program Change.
-* **List screen** (``LIST``): Paginated 2 x 4 grid of ``ProgramList``
-  entries with ``< PG`` / ``PG >`` navigation and direct tap-to-select.
-* **Knobs screen** (``KNOBS``): Bi-directional 4-per-page tap-to-jump
-  parameter sliders (``0..127``) populated from ``X-ParameterList`` and
-  ``X-ProgramEdit``, synchronised via both MIDI-CI ``"command":"partial"``
-  notifications and incoming MIDI 1.0 Control Change messages, with automatic
-  pagination for synthesisers exposing more than 4 parameters.
-* **SYNC**: Broadcasts ``Invalidate MUID`` (``0x7E``), rotates to a fresh
-  random 28-bit MUID, and re-runs Discovery, Property Exchange queries, and
-  subscriptions.
+* **Patch screen**: Displays the active patch name, synthesizer model, MIDI
+  channel, and program number, with ``< PREV`` and ``NEXT >`` buttons to step
+  through patches.
+* **List screen** (``LIST``): Browses the synthesizer's program list across
+  pages with direct tap-to-select.
+* **Knobs screen** (``KNOBS``): Bi-directional parameter sliders populated
+  from the synthesizer's MIDI-CI parameter list, synchronised live with
+  physical knob turns and paged automatically when a synthesizer exposes more
+  than four parameters.
+* **SYNC**: Re-runs MIDI-CI discovery and subscriptions (for example after
+  switching to a different synthesizer).
+* **Dark / Light mode**: Starts in dark mode by default for stage visibility
+  (``CONFIG_LV_THEME_DEFAULT_DARK``) with a top-right toggle button to switch
+  between dark and light schemes at runtime.
 
-The interactive ``midi_ci`` Zephyr Shell remains active on the MCU-Link
+The interactive ``midi_ci`` Zephyr Shell remains available on the MCU-Link
 serial console alongside the touchscreen interface.
 
 Status and Limitations
 **********************
 
 This project is a work in progress. Currently, only a single MIDI-CI
-synthesiser per MIDI IN / OUT pair is supported (single-peer MUID tracking;
-multi-device discovery on merged MIDI buses is not yet implemented).
+synthesizer per MIDI IN / OUT pair is supported.
 
 Modules and Libraries Used
 **************************
 
 * **zephyr-midi** (``https://github.com/jw-smaal/zephyr-midi``):
-  Provides ``midi_uart`` (``<zephyr/drivers/midi.h>``), ``midi1_ump``
-  (MIDI 1.0 byte-stream <-> UMP SysEx7 translation), and
-  ``<zephyr/audio/midi_port.h>``.
+  Serial MIDI 1.0 UART driver and UMP SysEx7 translation.
 * **midi2** by **Saulo Verissimo**
   (``https://github.com/sauloverissimo/midi2``):
-  Performs the MIDI 2.0 and MIDI-CI protocol handling (``midi2_proc`` UMP
-  SysEx7 fragmentation/reassembly, ``midi2_ci_msg``, and
-  ``midi2_ci_dispatch``).
-* **LVGL** (bundled via Zephyr's ``modules/lib/gui/lvgl``):
-  Provides the 480 x 320 touchscreen UI widgets, Montserrat fonts, and GT911
-  pointer input integration.
+  MIDI 2.0 and MIDI-CI protocol handling.
+* **LVGL** (bundled via Zephyr):
+  Touchscreen UI and capacitive touch input.
 
-Verified Synthesisers
+Verified Synthesizers
 *********************
 
-Tested over 5-pin DIN MIDI 1.0 on the NXP FRDM-MCXN947 against the following
-KORG synthesisers:
+Tested over 5-pin DIN MIDI 1.0 on the NXP FRDM-MCXN947 against:
 
-* **KORG modwave** (firmware 2.1.8, MIDI-CI v1.1, 128-byte SysEx chunks,
-  64-slot Set List, 4 dynamic per-patch Mod Knobs).
-* **KORG multi/poly** (firmware 1.1.2, MIDI-CI v1.1, 128-byte SysEx chunks,
-  64-slot Set List, 4 dynamic per-patch Mod Knobs).
-* **KORG opsix** (firmware 3.1.2, MIDI-CI v1.1, 512-byte SysEx chunks,
-  500 programs, 22 paged FM parameters with live CC + PE partial sync).
+* **KORG modwave** (firmware 2.1.8)
+* **KORG multi/poly** (firmware 1.1.2)
+* **KORG opsix** (firmware 3.1.2)
 
 Hardware Setup
 **************

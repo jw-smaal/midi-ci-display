@@ -23,7 +23,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <zephyr/sys/util.h>
+
 /** @brief Layout dimensions for 480x320 landscape LCD-PAR-S035. */
+#define UI_HEADER_LABEL_WIDTH	388
+#define UI_HEADER_LABEL_X	12
+#define UI_HEADER_LABEL_Y	10
+#define UI_THEME_BTN_WIDTH	64
+#define UI_THEME_BTN_HEIGHT	26
+#define UI_THEME_BTN_X_OFFSET	-10
+#define UI_THEME_BTN_Y_OFFSET	6
 #define UI_CARD_WIDTH		460
 #define UI_CARD_HEIGHT		214
 #define UI_CARD_Y_OFFSET	38
@@ -106,6 +115,17 @@ static void on_sync_clicked(lv_event_t *e)
 		(struct patch_controller *)lv_event_get_user_data(e);
 
 	patch_controller_request_sync(ctrl);
+}
+
+static void on_theme_toggle_clicked(lv_event_t *e)
+{
+	struct patch_ui *ui = (struct patch_ui *)lv_event_get_user_data(e);
+
+	if (ui == NULL) {
+		return;
+	}
+
+	patch_ui_set_dark_mode(ui, !ui->dark_mode);
 }
 
 static void on_list_toggle_clicked(lv_event_t *e)
@@ -649,11 +669,13 @@ int patch_ui_init(struct patch_ui *ui, struct patch_controller *ctrl)
 {
 	lv_obj_t *scr;
 	lv_obj_t *card;
+	lv_obj_t *theme_btn;
 	lv_obj_t *prev_btn;
 	lv_obj_t *sync_btn;
 	lv_obj_t *list_btn;
 	lv_obj_t *knobs_btn;
 	lv_obj_t *next_btn;
+	const char *theme_txt;
 	int32_t x_pos;
 
 	if (ui == NULL || ctrl == NULL) {
@@ -662,15 +684,32 @@ int patch_ui_init(struct patch_ui *ui, struct patch_controller *ctrl)
 
 	memset(ui, 0, sizeof(*ui));
 	ui->ctrl = ctrl;
+	ui->dark_mode = IS_ENABLED(CONFIG_LV_THEME_DEFAULT_DARK);
 
 	scr = lv_screen_active();
 
-	/* Top header: synthesiser identity */
+	/* Top header: synthesizer identity (left) and theme toggle (right) */
 	ui->synth_label = lv_label_create(scr);
+	lv_obj_set_width(ui->synth_label, UI_HEADER_LABEL_WIDTH);
+	lv_label_set_long_mode(ui->synth_label, LV_LABEL_LONG_DOT);
 	lv_label_set_text(ui->synth_label, "MIDI-CI Patch Display");
 	lv_obj_set_style_text_font(ui->synth_label, &lv_font_montserrat_16,
 				   LV_PART_MAIN);
-	lv_obj_align(ui->synth_label, LV_ALIGN_TOP_MID, 0, 10);
+	lv_obj_align(ui->synth_label, LV_ALIGN_TOP_LEFT,
+		     UI_HEADER_LABEL_X, UI_HEADER_LABEL_Y);
+
+	if (ui->dark_mode) {
+		theme_txt = "LIGHT";
+	} else {
+		theme_txt = "DARK";
+	}
+	theme_btn = create_touch_button(scr, UI_THEME_BTN_WIDTH,
+					UI_THEME_BTN_HEIGHT, theme_txt,
+					&lv_font_montserrat_16,
+					on_theme_toggle_clicked, ui,
+					&ui->theme_btn_label);
+	lv_obj_align(theme_btn, LV_ALIGN_TOP_RIGHT,
+		     UI_THEME_BTN_X_OFFSET, UI_THEME_BTN_Y_OFFSET);
 
 	/* Screen 1: large-font patch name + channel/index status */
 	card = lv_obj_create(scr);
@@ -762,4 +801,31 @@ void patch_ui_poll(struct patch_ui *ui)
 	render_knobs_page(ui);
 
 	ui->rendered_rev = ui->last_view.revision;
+}
+
+void patch_ui_set_dark_mode(struct patch_ui *ui, bool dark)
+{
+	lv_display_t *disp;
+
+	if (ui == NULL) {
+		return;
+	}
+
+	ui->dark_mode = dark;
+	disp = lv_display_get_default();
+	if (disp != NULL) {
+		(void)lv_theme_default_init(disp,
+					    lv_palette_main(LV_PALETTE_BLUE),
+					    lv_palette_main(LV_PALETTE_RED),
+					    dark,
+					    LV_FONT_DEFAULT);
+	}
+
+	if (ui->theme_btn_label != NULL) {
+		if (dark) {
+			lv_label_set_text(ui->theme_btn_label, "LIGHT");
+		} else {
+			lv_label_set_text(ui->theme_btn_label, "DARK");
+		}
+	}
 }
