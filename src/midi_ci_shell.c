@@ -562,12 +562,66 @@ static int cmd_debug(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static const char *usb_status_str(enum usbd_midi_status status)
+{
+	switch (status) {
+	case USBD_MIDI_STATUS_MIDI1:
+		return "MIDI 1.0 (alt 0)";
+	case USBD_MIDI_STATUS_MIDI2:
+		return "MIDI 2.0 (alt 1)";
+	default:
+		return "DISABLED";
+	}
+}
+
+static int cmd_transport(const struct shell *sh, size_t argc, char **argv)
+{
+	enum midi_ci_transport target;
+	int ret;
+
+	if (shell_explorer == NULL) {
+		shell_error(sh, "MIDI-CI explorer not initialized");
+		return -ENODEV;
+	}
+
+	if (argc == 1U) {
+		target = midi_ci_explorer_get_transport(shell_explorer);
+		if (target == MIDI_CI_TRANSPORT_USB) {
+			shell_print(sh, "Active transport: usb");
+		} else {
+			shell_print(sh, "Active transport: uart");
+		}
+		return 0;
+	}
+
+	if (strcmp(argv[1], "usb") == 0) {
+		target = MIDI_CI_TRANSPORT_USB;
+	} else if (strcmp(argv[1], "uart") == 0) {
+		target = MIDI_CI_TRANSPORT_UART;
+	} else {
+		shell_error(sh, "Usage: midi_ci transport [usb|uart]");
+		return -EINVAL;
+	}
+
+	ret = midi_ci_explorer_set_transport(shell_explorer, target);
+	if (ret != 0) {
+		shell_error(sh, "Failed to switch transport: %d", ret);
+		return ret;
+	}
+
+	shell_print(sh, "Switched transport to %s (new MUID 0x%07X)",
+		    argv[1], midi_ci_explorer_get_local_muid(shell_explorer));
+	return 0;
+}
+
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
 	struct midi_ci_peer_info peer;
 	struct midi_ci_traffic_stats traffic;
 	struct midi_stats stats;
 	const struct device *midi_dev;
+	const struct device *usb_dev;
+	enum midi_ci_transport transport;
 	int ret;
 
 	ARG_UNUSED(argc);
@@ -576,6 +630,19 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	if (shell_explorer == NULL) {
 		shell_error(sh, "MIDI-CI explorer not initialized");
 		return -ENODEV;
+	}
+
+	transport = midi_ci_explorer_get_transport(shell_explorer);
+	if (transport == MIDI_CI_TRANSPORT_USB) {
+		shell_print(sh, "Transport:  USB-MIDI");
+	} else {
+		shell_print(sh, "Transport:  DIN5 UART");
+	}
+
+	usb_dev = midi_ci_explorer_get_usb_device(shell_explorer);
+	if (usb_dev != NULL) {
+		shell_print(sh, "USB status: %s",
+			    usb_status_str(usbd_midi_get_status(usb_dev)));
 	}
 
 	shell_print(sh, "Local MUID: 0x%07X",
@@ -628,8 +695,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(debug, NULL,
 		      "Toggle TX/RX hex dump logging: debug <on|off>",
 		      cmd_debug, 2, 0),
+	SHELL_CMD_ARG(transport, NULL,
+		      "Get or set transport: transport [usb|uart]",
+		      cmd_transport, 1, 1),
 	SHELL_CMD_ARG(status, NULL,
-		      "Show local MUID, discovered peer, and MIDI UART stats.",
+		      "Show local MUID, discovered peer, and transport stats.",
 		      cmd_status, 1, 0),
 	SHELL_SUBCMD_SET_END
 );

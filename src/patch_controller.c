@@ -24,10 +24,56 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <zephyr/audio/midi_port.h>
+#include <zephyr/audio/midi.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(patch_controller, LOG_LEVEL_INF);
+
+/** @brief 7-bit MIDI data mask. */
+#define MIDI_DATA_MASK			0x7FU
+#define MIDI_PORT_DATA_MASK		MIDI_DATA_MASK
+
+/** @brief 1-based MIDI channel bounds (1..16). */
+#define MIDI_PORT_CHANNEL_MIN		1U
+#define MIDI_PORT_CHANNEL_MAX		16U
+
+/** @brief 4-bit MIDI channel mask (0..15). */
+#define MIDI_CHANNEL_MASK		0x0FU
+
+/** @brief Transmit a MIDI 1.0 Control Change via the active explorer transport. */
+static int send_cc(struct patch_controller *ctrl, uint8_t channel_1based,
+		   uint8_t cc, uint8_t value)
+{
+	uint8_t ch0 = 0U;
+	struct midi_ump ump;
+
+	if (channel_1based >= 1U) {
+		ch0 = (uint8_t)((channel_1based - 1U) & MIDI_CHANNEL_MASK);
+	}
+
+	ump = UMP_MIDI1_CHANNEL_VOICE(MIDI_CI_UMP_GROUP,
+				      UMP_MIDI_CONTROL_CHANGE,
+				      ch0, cc & MIDI_DATA_MASK,
+				      value & MIDI_DATA_MASK);
+	return midi_ci_explorer_send_ump(ctrl->explorer, ump);
+}
+
+/** @brief Transmit a MIDI 1.0 Program Change via the active explorer transport. */
+static int send_program_change(struct patch_controller *ctrl,
+			       uint8_t channel_1based, uint8_t pc)
+{
+	uint8_t ch0 = 0U;
+	struct midi_ump ump;
+
+	if (channel_1based >= 1U) {
+		ch0 = (uint8_t)((channel_1based - 1U) & MIDI_CHANNEL_MASK);
+	}
+
+	ump = UMP_MIDI1_CHANNEL_VOICE(MIDI_CI_UMP_GROUP,
+				      UMP_MIDI_PROGRAM_CHANGE,
+				      ch0, pc & MIDI_DATA_MASK, 0U);
+	return midi_ci_explorer_send_ump(ctrl->explorer, ump);
+}
 
 /** @brief Debounce delay before re-fetching ChannelList after a notify push. */
 #define PATCH_CTRL_NOTIFY_DEBOUNCE_MS	80U
@@ -833,8 +879,6 @@ static void step_work_handler(struct k_work *work)
 	struct patch_controller *ctrl =
 		CONTAINER_OF(work, struct patch_controller, step_work);
 	struct midi_ci_pe_response resp;
-	struct midi_port port;
-	const struct device *midi_dev;
 	char extra[96];
 	char next_title[PATCH_CTRL_NAME_TEXT_LEN];
 	int32_t delta;
@@ -892,17 +936,12 @@ static void step_work_handler(struct k_work *work)
 	}
 
 	if (!got_entry) {
-		pc = (uint8_t)(next_idx & MIDI_PORT_DATA_MASK);
+		pc = (uint8_t)(next_idx & MIDI_DATA_MASK);
 	}
 
-	midi_dev = midi_ci_explorer_get_device(ctrl->explorer);
-	if (midi_port_init(&port, midi_dev, channel) == 0) {
-		(void)midi_port_control_change(&port, MIDI_CC_BANK_SELECT_MSB,
-					       msb);
-		(void)midi_port_control_change(&port, MIDI_CC_BANK_SELECT_LSB,
-					       lsb);
-		(void)midi_port_program_change(&port, pc);
-	}
+	(void)send_cc(ctrl, channel, MIDI_CC_BANK_SELECT_MSB, msb);
+	(void)send_cc(ctrl, channel, MIDI_CC_BANK_SELECT_LSB, lsb);
+	(void)send_program_change(ctrl, channel, pc);
 
 	k_mutex_lock(&ctrl->lock, K_FOREVER);
 	ctrl->view.program_index = (uint16_t)next_idx;
@@ -1167,19 +1206,16 @@ bool patch_controller_get_view(struct patch_controller *ctrl,
 int patch_controller_set_knob(struct patch_controller *ctrl,
 			      uint8_t knob_index, uint8_t value)
 {
-	struct midi_port port;
-	const struct device *midi_dev;
 	uint8_t channel;
 	uint8_t cc;
 	uint8_t val_7bit;
 	bool can_send = false;
-	int ret;
 
 	if (ctrl == NULL || knob_index >= PATCH_CTRL_MAX_KNOBS) {
 		return -EINVAL;
 	}
 
-	val_7bit = (uint8_t)(value & MIDI_PORT_DATA_MASK);
+	val_7bit = (uint8_t)(value & MIDI_DATA_MASK);
 
 	k_mutex_lock(&ctrl->lock, K_FOREVER);
 	if (ctrl->view.connected && knob_index < ctrl->view.knob_count &&
@@ -1195,13 +1231,7 @@ int patch_controller_set_knob(struct patch_controller *ctrl,
 		return -ENOTCONN;
 	}
 
-	midi_dev = midi_ci_explorer_get_device(ctrl->explorer);
-	ret = midi_port_init(&port, midi_dev, channel);
-	if (ret != 0) {
-		return ret;
-	}
-
-	return midi_port_control_change(&port, cc, val_7bit);
+	return send_cc(ctrl, channel, cc, val_7bit);
 }
 
 void patch_controller_request_list_page(struct patch_controller *ctrl,
@@ -1221,12 +1251,9 @@ void patch_controller_request_list_page(struct patch_controller *ctrl,
 int patch_controller_select_list_slot(struct patch_controller *ctrl,
 				      uint8_t page_slot)
 {
-	struct midi_port port;
-	const struct device *midi_dev;
 	struct patch_list_entry entry;
 	uint8_t channel;
 	bool can_send = false;
-	int ret;
 
 	if (ctrl == NULL || page_slot >= PATCH_CTRL_LIST_PAGE_SIZE) {
 		return -EINVAL;
@@ -1254,15 +1281,7 @@ int patch_controller_select_list_slot(struct patch_controller *ctrl,
 		return -ENOTCONN;
 	}
 
-	midi_dev = midi_ci_explorer_get_device(ctrl->explorer);
-	ret = midi_port_init(&port, midi_dev, channel);
-	if (ret != 0) {
-		return ret;
-	}
-
-	(void)midi_port_control_change(&port, MIDI_CC_BANK_SELECT_MSB,
-				       entry.bank_msb);
-	(void)midi_port_control_change(&port, MIDI_CC_BANK_SELECT_LSB,
-				       entry.bank_lsb);
-	return midi_port_program_change(&port, entry.program_num);
+	(void)send_cc(ctrl, channel, MIDI_CC_BANK_SELECT_MSB, entry.bank_msb);
+	(void)send_cc(ctrl, channel, MIDI_CC_BANK_SELECT_LSB, entry.bank_lsb);
+	return send_program_change(ctrl, channel, entry.program_num);
 }

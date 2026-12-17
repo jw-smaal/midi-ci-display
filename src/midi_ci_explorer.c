@@ -105,11 +105,63 @@ static uint8_t negotiated_ci_version(const struct midi_ci_peer_info *peer)
 	return MIDI2_CI_VERSION_1;
 }
 
+int midi_ci_explorer_send_ump(struct midi_ci_explorer *ctx,
+			      const struct midi_ump ump)
+{
+	enum midi_ci_transport transport;
+	const struct device *dev;
+	uint32_t attempt;
+	int ret;
+
+	if (ctx == NULL) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+	transport = ctx->transport;
+	if (transport == MIDI_CI_TRANSPORT_USB) {
+		dev = ctx->usb_dev;
+	} else {
+		dev = ctx->midi_dev;
+	}
+	k_mutex_unlock(&ctx->lock);
+
+	if (dev == NULL) {
+		return -ENODEV;
+	}
+
+	for (attempt = 0U; attempt < MIDI_CI_TX_MAX_RETRIES; attempt++) {
+		if (transport == MIDI_CI_TRANSPORT_USB) {
+			ret = usbd_midi_send(dev, ump);
+		} else {
+			ret = midi_send(dev, ump);
+		}
+		if (ret == 0) {
+			return 0;
+		}
+		if (ret != -ENOBUFS) {
+			const char *name;
+
+			if (transport == MIDI_CI_TRANSPORT_USB) {
+				name = "USB";
+			} else {
+				name = "UART";
+			}
+			LOG_ERR("MIDI TX failed (%s): %d", name, ret);
+			return ret;
+		}
+		k_sleep(K_MSEC(MIDI_CI_TX_RETRY_DELAY_MS));
+	}
+
+	LOG_ERR("MIDI TX timed out waiting for TX buffer space");
+	return -ETIMEDOUT;
+}
+
 /**
  * @brief Transport write callback passed to midi2_proc_send_sysex7().
  *
- * Packs UMP words into ``struct midi_ump`` and transmits via ``midi_send()``,
- * retrying briefly when the UART TX ring buffer is full.
+ * Packs UMP words into ``struct midi_ump`` and transmits via the active
+ * transport (USB-MIDI or DIN5 UART).
  *
  * @param words   Pointer to UMP words (expected 2 words for UMP_MT_DATA_64).
  * @param count   Number of 32-bit words in @p words.
@@ -122,10 +174,8 @@ static uint32_t midi_ci_ump_write_cb(const uint32_t *words, uint32_t count,
 	struct midi_ci_explorer *ctx = (struct midi_ci_explorer *)context;
 	struct midi_ump ump;
 	uint32_t i;
-	uint32_t attempt;
-	int ret;
 
-	if (ctx == NULL || ctx->midi_dev == NULL || words == NULL) {
+	if (ctx == NULL || words == NULL) {
 		return 0U;
 	}
 
@@ -133,31 +183,16 @@ static uint32_t midi_ci_ump_write_cb(const uint32_t *words, uint32_t count,
 		return 0U;
 	}
 
-	/*
-	 * Pack the 32-bit UMP words produced by midi2_proc into Zephyr's
-	 * struct midi_ump container and transmit atomically. At 31,250 baud a
-	 * multi-packet SysEx burst can temporarily fill the UART TX ring
-	 * buffer, so retry briefly on -ENOBUFS rather than dropping packets.
-	 */
 	memset(&ump, 0, sizeof(ump));
 	for (i = 0U; i < count; i++) {
 		ump.data[i] = words[i];
 	}
 
-	for (attempt = 0U; attempt < MIDI_CI_TX_MAX_RETRIES; attempt++) {
-		ret = midi_send(ctx->midi_dev, ump);
-		if (ret == 0) {
-			return count;
-		}
-		if (ret != -ENOBUFS) {
-			LOG_ERR("midi_send failed: %d", ret);
-			return 0U;
-		}
-		k_sleep(K_MSEC(MIDI_CI_TX_RETRY_DELAY_MS));
+	if (midi_ci_explorer_send_ump(ctx, ump) != 0) {
+		return 0U;
 	}
 
-	LOG_ERR("midi_send timed out waiting for TX buffer space");
-	return 0U;
+	return count;
 }
 
 /**
@@ -682,30 +717,33 @@ static void on_sysex7_reassembled(uint8_t group, const uint8_t *data,
 	(void)midi2_ci_dispatch_feed(&ctx->ci_dp, group, data, length);
 }
 
-/**
- * @brief UMP receive callback registered with the Zephyr MIDI UART driver.
- */
-static void midi_uart_rx_cb(const struct device *dev, const struct midi_ump ump,
-			    void *user_data)
+void midi_ci_explorer_feed_ump(struct midi_ci_explorer *ctx,
+			       enum midi_ci_transport src,
+			       const struct midi_ump ump)
 {
-	struct midi_ci_explorer *ctx = (struct midi_ci_explorer *)user_data;
 	midi_ci_cc_cb_t cc_cb;
 	void *cc_user_data;
 	uint8_t word_count;
 	bool debug_on;
-
-	ARG_UNUSED(dev);
+	bool active;
 
 	if (ctx == NULL) {
 		return;
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
-	ctx->traffic.rx_ump_count++;
+	active = (ctx->transport == src);
+	if (active) {
+		ctx->traffic.rx_ump_count++;
+	}
 	debug_on = ctx->debug_enabled;
 	cc_cb = ctx->cc_cb;
 	cc_user_data = ctx->cc_user_data;
 	k_mutex_unlock(&ctx->lock);
+
+	if (!active) {
+		return;
+	}
 
 	/*
 	 * Convert the Zephyr UMP packet length from the message type nibble
@@ -728,6 +766,18 @@ static void midi_uart_rx_cb(const struct device *dev, const struct midi_ump ump,
 	}
 
 	midi2_proc_feed(&ctx->proc, ump.data, word_count);
+}
+
+/**
+ * @brief UMP receive callback registered with the Zephyr MIDI UART driver.
+ */
+static void midi_uart_rx_cb(const struct device *dev, const struct midi_ump ump,
+			    void *user_data)
+{
+	struct midi_ci_explorer *ctx = (struct midi_ci_explorer *)user_data;
+
+	ARG_UNUSED(dev);
+	midi_ci_explorer_feed_ump(ctx, MIDI_CI_TRANSPORT_UART, ump);
 }
 
 static const struct midi_ops midi_ci_uart_ops = {
@@ -880,20 +930,31 @@ static void fill_pe_response_locked(const struct midi_ci_explorer *ctx,
 }
 
 int midi_ci_explorer_init(struct midi_ci_explorer *ctx,
-			  const struct device *midi_dev)
+			  const struct device *uart_dev,
+			  const struct device *usb_dev)
 {
 	int ret;
 
-	if (ctx == NULL || midi_dev == NULL) {
+	if (ctx == NULL || (uart_dev == NULL && usb_dev == NULL)) {
 		return -EINVAL;
 	}
 
-	if (!device_is_ready(midi_dev)) {
+	if (uart_dev != NULL && !device_is_ready(uart_dev)) {
+		return -ENODEV;
+	}
+
+	if (usb_dev != NULL && !device_is_ready(usb_dev)) {
 		return -ENODEV;
 	}
 
 	memset(ctx, 0, sizeof(*ctx));
-	ctx->midi_dev = midi_dev;
+	ctx->midi_dev = uart_dev;
+	ctx->usb_dev = usb_dev;
+	if (usb_dev != NULL) {
+		ctx->transport = MIDI_CI_TRANSPORT_USB;
+	} else {
+		ctx->transport = MIDI_CI_TRANSPORT_UART;
+	}
 	ctx->local_muid = generate_random_muid();
 
 	k_mutex_init(&ctx->lock);
@@ -901,8 +962,7 @@ int midi_ci_explorer_init(struct midi_ci_explorer *ctx,
 
 	/*
 	 * Initialise the UMP processor with our static SysEx7 reassembly
-	 * buffer (SysEx8 is unused over 5-pin DIN MIDI 1.0) and wire the
-	 * typed MIDI-CI callbacks before registering with midi_set_ops().
+	 * buffer and wire the typed MIDI-CI callbacks before registering.
 	 */
 	midi2_proc_init(&ctx->proc, ctx->sysex_rx_buf,
 			(uint16_t)sizeof(ctx->sysex_rx_buf), NULL, 0U);
@@ -921,10 +981,12 @@ int midi_ci_explorer_init(struct midi_ci_explorer *ctx,
 	ctx->ci_dp.on_pe_notify = on_ci_pe_notify;
 	ctx->ci_dp.on_nak = on_ci_nak;
 
-	ret = midi_set_ops(midi_dev, &midi_ci_uart_ops, ctx);
-	if (ret != 0) {
-		LOG_ERR("midi_set_ops failed: %d", ret);
-		return ret;
+	if (uart_dev != NULL) {
+		ret = midi_set_ops(uart_dev, &midi_ci_uart_ops, ctx);
+		if (ret != 0) {
+			LOG_ERR("midi_set_ops failed: %d", ret);
+			return ret;
+		}
 	}
 
 	return 0;
@@ -1426,6 +1488,60 @@ const struct device *midi_ci_explorer_get_device(const struct midi_ci_explorer *
 	}
 
 	return ctx->midi_dev;
+}
+
+const struct device *midi_ci_explorer_get_usb_device(
+	const struct midi_ci_explorer *ctx)
+{
+	if (ctx == NULL) {
+		return NULL;
+	}
+
+	return ctx->usb_dev;
+}
+
+int midi_ci_explorer_set_transport(struct midi_ci_explorer *ctx,
+				   enum midi_ci_transport transport)
+{
+	if (ctx == NULL) {
+		return -EINVAL;
+	}
+
+	if (transport == MIDI_CI_TRANSPORT_USB && ctx->usb_dev == NULL) {
+		return -ENODEV;
+	}
+
+	if (transport == MIDI_CI_TRANSPORT_UART && ctx->midi_dev == NULL) {
+		return -ENODEV;
+	}
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+	ctx->transport = transport;
+	midi2_proc_init(&ctx->proc, ctx->sysex_rx_buf,
+			(uint16_t)sizeof(ctx->sysex_rx_buf), NULL, 0U);
+	ctx->proc.on_sysex7 = on_sysex7_reassembled;
+	ctx->proc.context = ctx;
+	memset(&ctx->peer, 0, sizeof(ctx->peer));
+	ctx->local_muid = generate_random_muid();
+	k_mutex_unlock(&ctx->lock);
+
+	return 0;
+}
+
+enum midi_ci_transport midi_ci_explorer_get_transport(
+	struct midi_ci_explorer *ctx)
+{
+	enum midi_ci_transport transport;
+
+	if (ctx == NULL) {
+		return MIDI_CI_TRANSPORT_UART;
+	}
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+	transport = ctx->transport;
+	k_mutex_unlock(&ctx->lock);
+
+	return transport;
 }
 
 int midi_ci_explorer_set_debug(struct midi_ci_explorer *ctx, bool enabled)

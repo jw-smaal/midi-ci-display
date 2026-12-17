@@ -15,6 +15,22 @@
  * @date 2026-12-13
  */
 
+/ {
+	usb_midi: usb_midi {
+		compatible = "zephyr,midi2-device";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		label = "MIDI-CI Patch Display";
+		status = "okay";
+
+		midi_in_out@0 {
+			reg = <0 1>;
+			protocol = "midi1-up-to-128b";
+			label = "MIDI-CI";
+		};
+	};
+};
+
 &flexcomm2_lpuart2 {
 	status = "okay";
 	current-speed = <31250>;

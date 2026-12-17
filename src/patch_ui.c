@@ -26,9 +26,11 @@
 #include <zephyr/sys/util.h>
 
 /** @brief Layout dimensions for 480x320 landscape LCD-PAR-S035. */
-#define UI_HEADER_LABEL_WIDTH	388
+#define UI_HEADER_LABEL_WIDTH	324
 #define UI_HEADER_LABEL_X	12
 #define UI_HEADER_LABEL_Y	10
+#define UI_TRANSPORT_BTN_WIDTH	56
+#define UI_TRANSPORT_BTN_X	-80
 #define UI_THEME_BTN_WIDTH	64
 #define UI_THEME_BTN_HEIGHT	26
 #define UI_THEME_BTN_X_OFFSET	-10
@@ -115,6 +117,32 @@ static void on_sync_clicked(lv_event_t *e)
 		(struct patch_controller *)lv_event_get_user_data(e);
 
 	patch_controller_request_sync(ctrl);
+}
+
+static void on_transport_toggle_clicked(lv_event_t *e)
+{
+	struct patch_ui *ui = (struct patch_ui *)lv_event_get_user_data(e);
+	enum midi_ci_transport next_t;
+
+	if (ui == NULL || ui->ctrl == NULL || ui->ctrl->explorer == NULL) {
+		return;
+	}
+
+	if (midi_ci_explorer_get_transport(ui->ctrl->explorer) ==
+	    MIDI_CI_TRANSPORT_USB) {
+		next_t = MIDI_CI_TRANSPORT_UART;
+	} else {
+		next_t = MIDI_CI_TRANSPORT_USB;
+	}
+
+	if (midi_ci_explorer_set_transport(ui->ctrl->explorer, next_t) == 0) {
+		if (next_t == MIDI_CI_TRANSPORT_USB) {
+			lv_label_set_text(ui->transport_btn_label, "USB");
+		} else {
+			lv_label_set_text(ui->transport_btn_label, "DIN");
+		}
+		patch_controller_request_sync(ui->ctrl);
+	}
 }
 
 static void on_theme_toggle_clicked(lv_event_t *e)
@@ -669,12 +697,14 @@ int patch_ui_init(struct patch_ui *ui, struct patch_controller *ctrl)
 {
 	lv_obj_t *scr;
 	lv_obj_t *card;
+	lv_obj_t *transport_btn;
 	lv_obj_t *theme_btn;
 	lv_obj_t *prev_btn;
 	lv_obj_t *sync_btn;
 	lv_obj_t *list_btn;
 	lv_obj_t *knobs_btn;
 	lv_obj_t *next_btn;
+	const char *transport_txt;
 	const char *theme_txt;
 	int32_t x_pos;
 
@@ -697,6 +727,20 @@ int patch_ui_init(struct patch_ui *ui, struct patch_controller *ctrl)
 				   LV_PART_MAIN);
 	lv_obj_align(ui->synth_label, LV_ALIGN_TOP_LEFT,
 		     UI_HEADER_LABEL_X, UI_HEADER_LABEL_Y);
+
+	if (midi_ci_explorer_get_transport(ctrl->explorer) ==
+	    MIDI_CI_TRANSPORT_USB) {
+		transport_txt = "USB";
+	} else {
+		transport_txt = "DIN";
+	}
+	transport_btn = create_touch_button(scr, UI_TRANSPORT_BTN_WIDTH,
+					    UI_THEME_BTN_HEIGHT, transport_txt,
+					    &lv_font_montserrat_16,
+					    on_transport_toggle_clicked, ui,
+					    &ui->transport_btn_label);
+	lv_obj_align(transport_btn, LV_ALIGN_TOP_RIGHT,
+		     UI_TRANSPORT_BTN_X, UI_THEME_BTN_Y_OFFSET);
 
 	if (ui->dark_mode) {
 		theme_txt = "LIGHT";

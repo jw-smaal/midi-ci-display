@@ -7,9 +7,16 @@ set(BOARD frdm_mcxn947/mcxn947/cpu0)
 
 set(SHIELD lcd_par_s035_8080)
 
+list(APPEND ZEPHYR_EXTRA_MODULES
+	"${CMAKE_CURRENT_LIST_DIR}/../../modules/lib/midi2"
+	"/Users/smaal/zephyrproject4.4.5/WORK-GIT/zephyr-midi"
+)
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(midi_ci_display)
+
+include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
 
 target_sources(app PRIVATE
 	src/main.c

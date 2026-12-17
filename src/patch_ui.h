@@ -100,6 +100,8 @@ struct patch_ui {
 
 	/** @brief Top header label showing synthesiser model and firmware. */
 	lv_obj_t *synth_label;
+	/** @brief Label inside the top-right USB / DIN transport toggle button. */
+	lv_obj_t *transport_btn_label;
 	/** @brief Label inside the top-right DARK / LIGHT theme toggle button. */
 	lv_obj_t *theme_btn_label;
 

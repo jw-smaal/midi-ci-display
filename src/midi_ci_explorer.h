@@ -33,8 +33,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/audio/midi.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/usb/class/usbd_midi2.h>
 
 #include <midi2_ci_dispatch.h>
 #include <midi2_ci_msg.h>
@@ -186,6 +188,16 @@ struct midi_ci_pe_response {
 };
 
 /**
+ * @brief Selectable MIDI UMP transport backend.
+ */
+enum midi_ci_transport {
+	/** @brief USB-MIDI 1.0 / 2.0 device class (Zephyr usbd_midi2). */
+	MIDI_CI_TRANSPORT_USB = 0,
+	/** @brief 5-pin DIN MIDI 1.0 serial UART (zephyr-midi). */
+	MIDI_CI_TRANSPORT_UART,
+};
+
+/**
  * @brief Internal waiter state identifying the active synchronous transaction.
  */
 enum midi_ci_wait_type {
@@ -241,8 +253,12 @@ typedef void (*midi_ci_cc_cb_t)(uint8_t channel, uint8_t cc, uint8_t value,
  * is performed on the MIDI receive or transmit paths.
  */
 struct midi_ci_explorer {
-	/** @brief Underlying Zephyr MIDI device (e.g. midi0). */
+	/** @brief Underlying Zephyr MIDI UART device (e.g. midi0). */
 	const struct device *midi_dev;
+	/** @brief Underlying Zephyr USB-MIDI device (e.g. usb_midi). */
+	const struct device *usb_dev;
+	/** @brief Currently active MIDI UMP transport backend. */
+	enum midi_ci_transport transport;
 	/** @brief Locally generated random 28-bit MUID. */
 	uint32_t local_muid;
 	/** @brief Monotonically incrementing 7-bit PE Request ID (0..127). */
@@ -319,17 +335,77 @@ struct midi_ci_explorer {
 };
 
 /**
- * @brief Initialize a MIDI-CI Explorer instance and attach to a MIDI device.
+ * @brief Initialize a MIDI-CI Explorer instance and attach MIDI transports.
  *
  * Generates a valid random 28-bit MUID, initializes synchronization primitives,
- * configures ``midi2_proc`` and ``midi2_ci_dispatch``, and registers the UMP RX
- * callback with ``midi_set_ops()``.
+ * configures ``midi2_proc`` and ``midi2_ci_dispatch``, and registers the UART
+ * UMP RX callback with ``midi_set_ops()``. Defaults active transport to USB
+ * when @p usb_dev is provided, otherwise UART.
  *
  * @param ctx      Caller-allocated explorer state structure.
- * @param midi_dev Ready Zephyr MIDI device instance.
+ * @param uart_dev Ready Zephyr MIDI UART device instance (or NULL).
+ * @param usb_dev  Ready Zephyr USB-MIDI device instance (or NULL).
  * @return 0 on success, or negative errno on failure.
  */
-int midi_ci_explorer_init(struct midi_ci_explorer *ctx, const struct device *midi_dev);
+int midi_ci_explorer_init(struct midi_ci_explorer *ctx,
+			  const struct device *uart_dev,
+			  const struct device *usb_dev);
+
+/**
+ * @brief Transmit a single Universal MIDI Packet over the active transport.
+ *
+ * Retries briefly on ``-ENOBUFS`` back-pressure.
+ *
+ * @param ctx Initialized explorer instance.
+ * @param ump Universal MIDI Packet to transmit.
+ * @return 0 on success, or negative errno on failure.
+ */
+int midi_ci_explorer_send_ump(struct midi_ci_explorer *ctx,
+			      const struct midi_ump ump);
+
+/**
+ * @brief Feed an incoming Universal MIDI Packet from a transport RX callback.
+ *
+ * Packets arriving on a non-active transport are ignored.
+ *
+ * @param ctx Initialized explorer instance.
+ * @param src Transport from which @p ump was received.
+ * @param ump Received Universal MIDI Packet.
+ */
+void midi_ci_explorer_feed_ump(struct midi_ci_explorer *ctx,
+			       enum midi_ci_transport src,
+			       const struct midi_ump ump);
+
+/**
+ * @brief Switch the active MIDI UMP transport at runtime.
+ *
+ * Clears cached peer state and resets the SysEx7 reassembler.
+ *
+ * @param ctx       Initialized explorer instance.
+ * @param transport Desired transport backend.
+ * @return 0 on success, ``-ENODEV`` if the requested transport is unbound,
+ *         or ``-EINVAL`` on NULL arguments.
+ */
+int midi_ci_explorer_set_transport(struct midi_ci_explorer *ctx,
+				   enum midi_ci_transport transport);
+
+/**
+ * @brief Query the currently active MIDI UMP transport backend.
+ *
+ * @param ctx Initialized explorer instance.
+ * @return Active transport (defaults to ``MIDI_CI_TRANSPORT_UART`` if NULL).
+ */
+enum midi_ci_transport midi_ci_explorer_get_transport(
+	struct midi_ci_explorer *ctx);
+
+/**
+ * @brief Retrieve the underlying Zephyr USB-MIDI device bound to this explorer.
+ *
+ * @param ctx Initialized explorer instance.
+ * @return Pointer to the bound USB-MIDI ``struct device``, or NULL.
+ */
+const struct device *midi_ci_explorer_get_usb_device(
+	const struct midi_ci_explorer *ctx);
 
 /**
  * @brief Broadcast a MIDI-CI Discovery Request and wait for a Discovery Reply.
